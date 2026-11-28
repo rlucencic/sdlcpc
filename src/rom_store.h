@@ -18,6 +18,9 @@ const char *rom_store_name(rom_id_t id);   /* "os6128.rom" */
 /* 16 KB into buf; false if there's none */
 bool rom_store_load(rom_id_t id, uint8_t *buf);
 
+/* `name` is one of the ROMs' files (in roms/, beside the cartridges) */
+bool rom_store_is_rom(const char *name);
+
 /* The Plus system cartridge into pages (CPC_CART_MAX bytes): system.cpr,
  * else built from osplus.rom, basicplus.rom and amsdos.rom (pages 0, 1, 3).
  * Its size in bytes, 0 if there's none; *name says which.

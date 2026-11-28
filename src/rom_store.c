@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include "emu/emu.h"
 #include "rom_store.h"
 
@@ -28,6 +29,16 @@ static bool plausible(const uint8_t *p)
 bool rom_store_load(rom_id_t id, uint8_t *buf)
 {
     return id < ROM_COUNT && emu_rom_read(names[id], buf, CPC_ROM_SIZE) == CPC_ROM_SIZE && plausible(buf);
+}
+
+bool rom_store_is_rom(const char *name)
+{
+    for (int i = 0; i < ROM_COUNT; i++) {
+        if (strcasecmp(name, names[i]) == 0) {
+            return true;
+        }
+    }
+    return strcasecmp(name, "system.cpr") == 0;
 }
 
 uint32_t rom_store_system_cart(uint8_t *pages, const char **name)

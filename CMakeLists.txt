@@ -21,7 +21,7 @@ endif()
 
 add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../sdlemu" sdlemu)
 
-file(GLOB CPC_SOURCES "${ESP32CPC_DIR}/components/cpc/*.c")
+file(GLOB CPC_SOURCES CONFIGURE_DEPENDS "${ESP32CPC_DIR}/components/cpc/*.c")
 add_executable(sdlcpc
     src/main.c
     src/settings.c
