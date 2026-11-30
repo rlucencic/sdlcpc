@@ -124,7 +124,8 @@ static void screen_mode(emu_screen_t *mode)
  * Keys by position (a UK/US keyboard onto the CPC's): F1-F10 are the
  * CPC's f1-f0 keypad keys, the numeric keypad is joystick 0 (8 4 6 2 and
  * the diagonals, 0 or 5 fire, Enter fire 1 ... see below), F12 makes the
- * cursor keys the joystick too (Alt: fire).
+ * cursor keys the joystick too (Alt: fire). Gamepads are joystick 0 too
+ * (the runtime's: A fire, B fire 1).
  */
 #define K(n)        ((n) | 0x80)
 static const uint8_t usage_to_cpc[0x68] = {
@@ -173,12 +174,28 @@ static const uint8_t usage_to_cpc[0x68] = {
 static const uint8_t modifier_to_cpc[8] = { 23, 21, 9, 0xFF, 23, 21, 9, 0xFF };
 
 static uint8_t s_modifiers;
-static uint8_t s_joy_pad, s_joy_arrows;
+static uint8_t s_joy_pad, s_joy_arrows, s_joy_gamepads[EMU_PADS];
 static bool s_arrows_joystick;
 
 static void joystick_update(void)
 {
-    cpc_joystick(s_joy_pad | s_joy_arrows);
+    uint8_t b = s_joy_pad | s_joy_arrows;
+    for (int i = 0; i < EMU_PADS; i++) {
+        b |= s_joy_gamepads[i];
+    }
+    cpc_joystick(b);
+}
+
+/* The runtime's gamepads: every one joystick 0, A the usual fire (FIRE2) */
+static void gamepad(int pad, const emu_pad_t *p)
+{
+    s_joy_gamepads[pad] = (uint8_t)((p->buttons & EMU_PAD_UP ? CPC_JOY_UP : 0) |
+                                    (p->buttons & EMU_PAD_DOWN ? CPC_JOY_DOWN : 0) |
+                                    (p->buttons & EMU_PAD_LEFT ? CPC_JOY_LEFT : 0) |
+                                    (p->buttons & EMU_PAD_RIGHT ? CPC_JOY_RIGHT : 0) |
+                                    (p->buttons & EMU_PAD_FIRE ? CPC_JOY_FIRE2 : 0) |
+                                    (p->buttons & EMU_PAD_FIRE2 ? CPC_JOY_FIRE1 : 0));
+    joystick_update();
 }
 
 /* Numeric keypad: directions and fire */
@@ -559,7 +576,7 @@ static void status(emu_json_t *j, int section)
         emu_json_row(j, "Sound", text);
         emu_json_row(j, "Keyboard", "By position; Backspace DEL, Delete CLR, Insert or Alt COPY, "
                      "F1-F11 f1-f9 f0 f., keypad Enter ENTER");
-        snprintf(text, sizeof(text), "%s; a mouse: AMX, Symbiface II", s_arrows_joystick ?
+        snprintf(text, sizeof(text), "%s, gamepads; a mouse: AMX, Symbiface II", s_arrows_joystick ?
                  "Keypad and cursor keys (0, 5, Alt fire; F12 off)" : "Keypad (0, 5 fire; F12: the cursor keys too)");
         emu_json_row(j, "Joystick", text);
         cpc_disk_status_t ds;
@@ -682,6 +699,7 @@ static const emu_machine_t machine = {
     .audio_pending = cpc_audio_pending,
     .hid_key = hid_key,
     .hid_mouse = hid_mouse,
+    .gamepad = gamepad,
     .touchpad = hid_mouse,
     .choices = choices,
     .choice_count = 1,

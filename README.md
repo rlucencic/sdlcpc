@@ -155,7 +155,8 @@ Insert is COPY, Delete is CLR, Backspace is DEL, Alt is COPY.
 
 **Joystick**: the numeric keypad (8 4 6 2 and the diagonals, 5 or 0 fire,
 `.` second fire). F12 makes the cursor keys the joystick as well, with Alt
-as fire; F12 again gives them back.
+as fire; F12 again gives them back. A gamepad is the joystick too (the d-pad
+or the left stick, A fire, B second fire; Start is ENTER, Back SPACE).
 
 ## How it works
 
