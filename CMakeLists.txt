@@ -7,7 +7,7 @@
 # The CPC itself is esp32cpc's (../esp32cpc/components/cpc, platform
 # independent), the runtime sdlemu's (../sdlemu), the Z80 and the uPD765
 # esp32emu's (../esp32emu): all four cloned side by side.
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.21)
 project(sdlcpc C)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -35,6 +35,7 @@ target_include_directories(sdlcpc PRIVATE
 target_compile_definitions(sdlcpc PRIVATE CONFIG_Z80_TIMING_CPC=1)
 sdlemu_add_cores(sdlcpc z80 upd765 diskspace)
 target_link_libraries(sdlcpc PRIVATE sdlemu)
-target_compile_options(sdlcpc PRIVATE -Wall -Wextra -Wno-unused-parameter)
+sdlemu_runtime_dlls(sdlcpc)
+sdlemu_warnings(sdlcpc)
 
 install(TARGETS sdlcpc)
