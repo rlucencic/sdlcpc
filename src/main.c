@@ -296,11 +296,11 @@ static const emu_choice_t choices[] = {
 
 /* ---- Disks and the cartridge slot ---- */
 
-enum { DRIVE_A, DRIVE_B, DRIVE_CART, DRIVES };
+enum { DRIVE_A, DRIVE_B, DRIVE_CART, DRIVE_TAPE, DRIVES };
 
-static const char *const extensions[] = { ".dsk", ".cpr", ".rom", NULL };
+static const char *const extensions[] = { ".dsk", ".cpr", ".rom", ".cdt", ".tzx", NULL };
 static const char *const cart_extensions[] = { ".cpr", ".rom", NULL };     /* in cpc/roms */
-static const char *const drive_names[] = { "A:", "B:", "Cartridge" };
+static const char *const drive_names[] = { "A:", "B:", "Cartridge", "Tape" };
 static const disks_size_t sizes[] = {
     { 184320, "178 KB data format" },
     { 173056, "169 KB system format" },
@@ -315,6 +315,9 @@ static bool has_ext(const char *name, const char *ext)
 /* A cartridge in cpc/roms, not one of the machine's ROMs there */
 static bool accepts(int drive, const char *name)
 {
+    if (drive == DRIVE_TAPE) {
+        return has_ext(name, ".cdt") || has_ext(name, ".tzx");
+    }
     if (drive != DRIVE_CART) {
         return has_ext(name, ".dsk");
     }
@@ -324,13 +327,16 @@ static bool accepts(int drive, const char *name)
 
 static bool takes_blank(int drive)
 {
-    return drive != DRIVE_CART;
+    return drive != DRIVE_CART && drive != DRIVE_TAPE;
 }
 
 static bool insert(int drive, const char *path)
 {
     if (!accepts(drive, path)) {
         return false;
+    }
+    if (drive == DRIVE_TAPE) {
+        return cpc_tape_insert(path);
     }
     if (drive == DRIVE_CART) {
         return cpc_cart_insert(path);
@@ -340,7 +346,9 @@ static bool insert(int drive, const char *path)
 
 static void eject(int drive)
 {
-    if (drive == DRIVE_CART) {
+    if (drive == DRIVE_TAPE) {
+        cpc_tape_eject();
+    } else if (drive == DRIVE_CART) {
         cpc_cart_eject();
     } else {
         cpc_disk_eject(drive);
@@ -349,12 +357,15 @@ static void eject(int drive)
 
 static const char *path(int drive)
 {
+    if (drive == DRIVE_TAPE) {
+        return cpc_tape_path();
+    }
     return drive == DRIVE_CART ? cpc_cart_path() : cpc_disk_path(drive);
 }
 
 static bool write_protected(int drive)
 {
-    return drive == DRIVE_CART || cpc_disk_write_protected(drive);
+    return drive == DRIVE_CART || drive == DRIVE_TAPE || cpc_disk_write_protected(drive);
 }
 
 static const disks_config_t disks = {
@@ -600,6 +611,9 @@ static void status(emu_json_t *j, int section)
     snprintf(text, sizeof(text), "%s%s", cpc_cart_info(),
              cpc_cart_is_plus() && !cpc_model_is_plus(cpc_model()) ? " (needs a Plus)" : "");
     emu_json_drive(j, drive_names[DRIVE_CART], cart, true, false, 0, 0, cart ? text : NULL);
+    const char *tape = disks_name(DRIVE_TAPE);
+    emu_json_drive(j, drive_names[DRIVE_TAPE], tape, true, cpc_tape_playing(), 0, 0,
+                   tape ? (cpc_tape_playing() ? "playing" : "stopped") : NULL);
 }
 
 /* ---- Console ---- */
