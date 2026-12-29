@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include "emu/log.h"
 #include "emu/emu.h"
+#include "emu/thread.h"
 #include "cpc.h"
 #include "rom_store.h"
 #include "settings.h"
@@ -127,55 +128,150 @@ static void screen_mode(emu_screen_t *mode)
  * cursor keys the joystick too (Alt: fire). Gamepads are joystick 0 too
  * (the runtime's: A fire, B fire 1).
  */
+enum {
+    CPC_KEY_SHIFT = 21,
+    MOD_PASS = 0,       /* leave physical Shift as held */
+    MOD_PLAIN,          /* force CPC SHIFT up */
+    MOD_SHIFT,          /* force CPC SHIFT down */
+};
+
+typedef struct {
+    uint8_t key, mod;   /* key: CPC key | 0x80 (0 = none) */
+} cpc_kmap_t;
+
 #define K(n)        ((n) | 0x80)
-static const uint8_t usage_to_cpc[0x68] = {
-    [0x04] = K(69), [0x05] = K(54), [0x06] = K(62), [0x07] = K(61),     /* a b c d */
-    [0x08] = K(58), [0x09] = K(53), [0x0A] = K(52), [0x0B] = K(44),     /* e f g h */
-    [0x0C] = K(35), [0x0D] = K(45), [0x0E] = K(37), [0x0F] = K(36),     /* i j k l */
-    [0x10] = K(38), [0x11] = K(46), [0x12] = K(34), [0x13] = K(27),     /* m n o p */
-    [0x14] = K(67), [0x15] = K(50), [0x16] = K(60), [0x17] = K(51),     /* q r s t */
-    [0x18] = K(42), [0x19] = K(55), [0x1A] = K(59), [0x1B] = K(63),     /* u v w x */
-    [0x1C] = K(43), [0x1D] = K(71),                                     /* y z */
-    [0x1E] = K(64), [0x1F] = K(65), [0x20] = K(57), [0x21] = K(56),     /* 1 2 3 4 */
-    [0x22] = K(49), [0x23] = K(48), [0x24] = K(41), [0x25] = K(40),     /* 5 6 7 8 */
-    [0x26] = K(33), [0x27] = K(32),                                     /* 9 0 */
-    [0x28] = K(18),         /* Return */
-    [0x29] = K(66),         /* Esc */
-    [0x2A] = K(79),         /* Backspace -> DEL */
-    [0x2B] = K(68),         /* Tab */
-    [0x2C] = K(47),         /* Space */
-    [0x2D] = K(25),         /* - = */
-    [0x2E] = K(24),         /* = -> ^ */
-    [0x2F] = K(26),         /* [ -> @ */
-    [0x30] = K(17),         /* ] -> [ */
-    [0x31] = K(19),         /* \ -> ] */
-    [0x32] = K(19),         /* non-US # -> ] */
-    [0x33] = K(29),         /* ; -> : */
-    [0x34] = K(28),         /* ' -> ; */
-    [0x35] = K(22),         /* ` -> \ */
-    [0x36] = K(39),         /* , */
-    [0x37] = K(31),         /* . */
-    [0x38] = K(30),         /* / */
-    [0x39] = K(70),         /* Caps Lock */
-    [0x3A] = K(13), [0x3B] = K(14), [0x3C] = K(5), [0x3D] = K(20),      /* F1-F4 -> f1-f4 */
-    [0x3E] = K(12), [0x3F] = K(4), [0x40] = K(10), [0x41] = K(11),      /* F5-F8 */
-    [0x42] = K(3), [0x43] = K(15), [0x44] = K(7),                       /* F9 F10 F11 -> f9 f0 f. */
-    [0x49] = K(9),          /* Insert -> COPY */
-    [0x4C] = K(16),         /* Delete -> CLR */
-    [0x4F] = K(1),          /* Right */
-    [0x50] = K(8),          /* Left */
-    [0x51] = K(2),          /* Down */
-    [0x52] = K(0),          /* Up */
-    [0x58] = K(6),          /* keypad Enter -> ENTER */
-    [0x64] = K(22),         /* non-US \ (ISO key left of Z) */
+#define PASS(n)     { K(n), MOD_PASS }
+#define PLAIN(n)    { K(n), MOD_PLAIN }
+#define SHIFTED(n)  { K(n), MOD_SHIFT }
+
+static const cpc_kmap_t usage_to_cpc[0x68] = {
+    [0x04] = PASS(69), [0x05] = PASS(54), [0x06] = PASS(62), [0x07] = PASS(61),     /* a b c d */
+    [0x08] = PASS(58), [0x09] = PASS(53), [0x0A] = PASS(52), [0x0B] = PASS(44),     /* e f g h */
+    [0x0C] = PASS(35), [0x0D] = PASS(45), [0x0E] = PASS(37), [0x0F] = PASS(36),     /* i j k l */
+    [0x10] = PASS(38), [0x11] = PASS(46), [0x12] = PASS(34), [0x13] = PASS(27),     /* m n o p */
+    [0x14] = PASS(67), [0x15] = PASS(50), [0x16] = PASS(60), [0x17] = PASS(51),     /* q r s t */
+    [0x18] = PASS(42), [0x19] = PASS(55), [0x1A] = PASS(59), [0x1B] = PASS(63),     /* u v w x */
+    [0x1C] = PASS(43), [0x1D] = PASS(71),                                           /* y z */
+    [0x1E] = PASS(64), [0x1F] = PASS(65), [0x20] = PASS(57), [0x21] = PASS(56),     /* 1 2 3 4 */
+    [0x22] = PASS(49), [0x23] = PASS(48), [0x24] = PASS(41), [0x25] = PASS(40),     /* 5 6 7 8 */
+    [0x26] = PASS(33), [0x27] = PASS(32),                                           /* 9 0 */
+    [0x28] = PASS(18),      /* Return */
+    [0x29] = PASS(66),      /* Esc */
+    [0x2A] = PASS(79),      /* Backspace -> DEL */
+    [0x2B] = PASS(68),      /* Tab */
+    [0x2C] = PASS(47),      /* Space */
+    [0x2D] = PLAIN(25),     /* - -> - */
+    [0x2E] = SHIFTED(25),   /* = -> Shift+- (=) */
+    [0x2F] = PLAIN(17),     /* [ -> [ */
+    [0x30] = PLAIN(19),     /* ] -> ] */
+    [0x31] = PLAIN(22),     /* \ -> \ */
+    [0x32] = PLAIN(22),     /* non-US # -> \ */
+    [0x33] = PLAIN(28),     /* ; -> ; */
+    [0x34] = SHIFTED(41),   /* ' -> Shift+7 (') */
+    [0x35] = SHIFTED(22),   /* ` -> Shift+\ (`) */
+    [0x36] = PASS(39),      /* , (<) */
+    [0x37] = PASS(31),      /* . (>) */
+    [0x38] = PASS(30),      /* / (?) */
+    [0x39] = PASS(70),      /* Caps Lock */
+    [0x3A] = PASS(13), [0x3B] = PASS(14), [0x3C] = PASS(5),  [0x3D] = PASS(20),     /* F1-F4 -> f1-f4 */
+    [0x3E] = PASS(12), [0x3F] = PASS(4),  [0x40] = PASS(10), [0x41] = PASS(11),     /* F5-F8 */
+    [0x42] = PASS(3),  [0x43] = PASS(15), [0x44] = PASS(7),                         /* F9 F10 F11 -> f9 f0 f. */
+    [0x49] = PASS(9),       /* Insert -> COPY */
+    [0x4C] = PASS(16),      /* Delete -> CLR */
+    [0x4F] = PASS(1),       /* Right */
+    [0x50] = PASS(8),       /* Left */
+    [0x51] = PASS(2),       /* Down */
+    [0x52] = PASS(0),       /* Up */
+    [0x58] = PASS(6),       /* keypad Enter -> ENTER */
+    [0x64] = SHIFTED(22),   /* ISO ` (left of Z) -> Shift+\ (`) */
+};
+
+static const cpc_kmap_t shifted_to_cpc[0x65] = {
+    [0x1F] = PLAIN(26),     /* @ (Shift+2) -> @ */
+    [0x23] = PLAIN(24),     /* ^ (Shift+6) -> ^ */
+    [0x24] = SHIFTED(48),   /* & (Shift+7) -> Shift+6 */
+    [0x25] = SHIFTED(29),   /* * (Shift+8) -> Shift+: */
+    [0x26] = SHIFTED(40),   /* ( (Shift+9) -> Shift+8 */
+    [0x27] = SHIFTED(33),   /* ) (Shift+0) -> Shift+9 */
+    [0x2D] = SHIFTED(32),   /* _ (Shift+-) -> Shift+0 */
+    [0x2E] = SHIFTED(28),   /* + (Shift+=) -> Shift+; */
+    [0x2F] = SHIFTED(17),   /* { (Shift+[) -> Shift+[ */
+    [0x30] = SHIFTED(19),   /* } (Shift+]) -> Shift+] */
+    [0x31] = SHIFTED(26),   /* | (Shift+\) -> Shift+@ */
+    [0x32] = SHIFTED(26),   /* | (ISO #) -> Shift+@ */
+    [0x33] = PLAIN(29),     /* : (Shift+;) -> : */
+    [0x34] = SHIFTED(65),   /* " (Shift+') -> Shift+2 */
+    [0x35] = SHIFTED(24),   /* ~ (Shift+`) -> £ */
+    [0x64] = SHIFTED(24),   /* ~ (ISO Shift+`) -> £ */
 };
 
 /* Modifiers $E0-$E7: LCtrl LShift LAlt LGUI RCtrl RShift RAlt RGUI */
 static const uint8_t modifier_to_cpc[8] = { 23, 21, 9, 0xFF, 23, 21, 9, 0xFF };
 
 static uint8_t s_modifiers;
+static int s_force_shift, s_suppress_shift;
+static bool s_cur_shift;
+static uint8_t s_key_count[80];
+static cpc_kmap_t s_held[256];
+static emu_mutex_t s_key_lock = EMU_MUTEX_INIT;
+static struct {
+    bool active;
+    bool pressed_sent;
+    bool released;
+    uint8_t usage;
+    uint8_t key;
+    int wait;
+    int hold;
+} s_defer;
 static uint8_t s_joy_pad, s_joy_arrows, s_joy_gamepads[EMU_PADS];
 static bool s_arrows_joystick;
+
+static void cpc_key_ref(uint8_t key, bool down)
+{
+    if (key >= 80) {
+        return;
+    }
+    bool was = s_key_count[key] > 0;
+    s_key_count[key] = down ? s_key_count[key] + 1 : s_key_count[key] ? s_key_count[key] - 1 : 0;
+    bool now = s_key_count[key] > 0;
+    if (was != now) {
+        cpc_key(key, now);
+    }
+}
+
+static void sync_shift(void)
+{
+    bool shift = (s_force_shift > 0) || ((s_modifiers & ((1u << 1) | (1u << 5))) && s_suppress_shift == 0);
+    if (shift != s_cur_shift) {
+        s_cur_shift = shift;
+        cpc_key_ref(CPC_KEY_SHIFT, shift);
+    }
+}
+
+static void run_frame(void)
+{
+    emu_mutex_lock(&s_key_lock);
+    if (s_defer.active) {
+        if (!s_defer.pressed_sent) {
+            if (--s_defer.wait <= 0) {
+                cpc_key_ref(s_defer.key, true);
+                s_defer.pressed_sent = true;
+            }
+        } else {
+            if (s_defer.hold > 0) {
+                s_defer.hold--;
+            }
+            if (s_defer.released && s_defer.hold <= 0) {
+                cpc_key_ref(s_defer.key, false);
+                s_suppress_shift--;
+                sync_shift();
+                s_defer.active = false;
+            }
+        }
+    }
+    emu_mutex_unlock(&s_key_lock);
+    cpc_run_frame();
+}
 
 static void joystick_update(void)
 {
@@ -236,11 +332,17 @@ static void hid_key(uint8_t usage, bool pressed)
             mask |= modifier_to_cpc[i] == key ? 1u << i : 0;
         }
         bool was = (s_modifiers & mask) != 0;
+        emu_mutex_lock(&s_key_lock);
         s_modifiers = pressed ? s_modifiers | (1u << bit) : s_modifiers & ~(1u << bit);
-        bool now = (s_modifiers & mask) != 0;
-        if (was != now) {
-            cpc_key(key, now);
+        if (key == CPC_KEY_SHIFT) {
+            sync_shift();
+        } else {
+            bool now = (s_modifiers & mask) != 0;
+            if (was != now) {
+                cpc_key_ref(key, now);
+            }
         }
+        emu_mutex_unlock(&s_key_lock);
         return;
     }
     if (usage == 0x45) {            /* F12: cursor keys <-> joystick */
@@ -262,9 +364,76 @@ static void hid_key(uint8_t usage, bool pressed)
     if (keypad_joystick(usage, pressed)) {
         return;
     }
-    if (usage < sizeof(usage_to_cpc) && usage_to_cpc[usage]) {
-        cpc_key(usage_to_cpc[usage] & 0x7F, pressed);
+    emu_mutex_lock(&s_key_lock);
+    if (pressed) {
+        if (s_held[usage].key) {
+            emu_mutex_unlock(&s_key_lock);
+            return;
+        }
+        cpc_kmap_t m = { 0, 0 };
+        bool shift = (s_modifiers & ((1u << 1) | (1u << 5))) != 0;
+        bool other = (s_modifiers & ((1u << 0) | (1u << 2) | (1u << 4) | (1u << 6))) != 0;
+        if (shift && !other && usage < sizeof(shifted_to_cpc) / sizeof(shifted_to_cpc[0]) &&
+            shifted_to_cpc[usage].key) {
+            m = shifted_to_cpc[usage];
+        } else if (usage < sizeof(usage_to_cpc) / sizeof(usage_to_cpc[0]) && usage_to_cpc[usage].key) {
+            m = usage_to_cpc[usage];
+        }
+        if (!m.key) {
+            emu_mutex_unlock(&s_key_lock);
+            return;
+        }
+        s_held[usage] = m;
+        if (m.mod == MOD_SHIFT) {
+            s_force_shift++;
+            sync_shift();
+            cpc_key_ref(m.key & 0x7F, true);
+        } else if (m.mod == MOD_PLAIN) {
+            bool was_shift = s_cur_shift;
+            s_suppress_shift++;
+            sync_shift();
+            if (was_shift) {
+                /* CPC firmware debounces SHIFT release over ~2 scans */
+                if (s_defer.active) {
+                    if (s_defer.pressed_sent) {
+                        cpc_key_ref(s_defer.key, false);
+                    }
+                    s_suppress_shift--;
+                }
+                s_defer.active = true;
+                s_defer.pressed_sent = false;
+                s_defer.released = false;
+                s_defer.usage = usage;
+                s_defer.key = m.key & 0x7F;
+                s_defer.wait = 3;
+                s_defer.hold = 2;
+            } else {
+                cpc_key_ref(m.key & 0x7F, true);
+            }
+        } else {
+            cpc_key_ref(m.key & 0x7F, true);
+        }
+    } else {
+        cpc_kmap_t m = s_held[usage];
+        if (!m.key) {
+            emu_mutex_unlock(&s_key_lock);
+            return;
+        }
+        s_held[usage] = (cpc_kmap_t){ 0, 0 };
+        if (s_defer.active && s_defer.usage == usage) {
+            s_defer.released = true;
+        } else {
+            cpc_key_ref(m.key & 0x7F, false);
+            if (m.mod == MOD_SHIFT) {
+                s_force_shift--;
+                sync_shift();
+            } else if (m.mod == MOD_PLAIN) {
+                s_suppress_shift--;
+                sync_shift();
+            }
+        }
     }
+    emu_mutex_unlock(&s_key_lock);
 }
 
 /* A Bluetooth mouse, and the touch screen as a touchpad (the runtime's:
@@ -710,7 +879,7 @@ static const emu_machine_t machine = {
     .storage = storage,
     .start = start,
     .reset = cpc_reset,
-    .run_frame = cpc_run_frame,
+    .run_frame = run_frame,
     .screen_mode = screen_mode,
     .screen_signature = cpc_screen_signature,
     .render_line = cpc_render_line_rgb565,
