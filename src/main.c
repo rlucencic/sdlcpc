@@ -76,6 +76,7 @@ static bool start(void)
     }
     cpc_model_t model = settings.model;
     s_cfg.model = model;
+    s_cfg.crtc_type = settings.crtc <= 2 ? settings.crtc : 0;
     s_cfg.ram_size = settings_ram_kb() * 1024;
     s_cfg.os = s_cfg.basic = s_cfg.amsdos = NULL;
     s_cfg.system_cart = NULL;
@@ -459,8 +460,24 @@ static void model_set(int i)
     }
 }
 
+static const char *const crtc_names[] = { "Type 0", "Type 1", "Type 2", "" };
+
+static int crtc_get(void)
+{
+    return settings.crtc <= 2 ? settings.crtc : 0;
+}
+
+static void crtc_set(int i)
+{
+    if (i >= 0 && i <= 2) {
+        settings.crtc = (uint8_t)i;
+        settings_save();
+    }
+}
+
 static const emu_choice_t choices[] = {
     { "Model", model_names, model_get, model_set, false },
+    { "CRTC", crtc_names, crtc_get, crtc_set, false },
 };
 
 /* ---- Disks and the cartridge slot ---- */
