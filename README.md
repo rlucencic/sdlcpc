@@ -93,7 +93,7 @@ It belongs to the SDL desktop family of the ESP32 emulators:
 - **Setup screen** in the window, first thing at start and any time with Ctrl+Alt+M:
   model, the sound's volume, the drives and their images (insert, eject, new
   blank ones), Start / Back / Restart, Reset
-- **The Pi's keyboard and mouse**: keys by position, as the boards' Bluetooth keyboards;
+- **The Pi's keyboard and mouse**: symbolic US / Apple ISO keyboard mapping;
   a click in the window gives the mouse to the machine, Ctrl+Alt+G takes it back
 - **Web page** at `http://<the Pi>:8080/`: drop images (or ZIP files) onto it, insert
   them, make blank ones, and watch the machine and its drives live
@@ -158,9 +158,10 @@ In the data folder's `cpc/roms/` (`~/sdlemu/cpc/roms`), named as esp32cpc's:
 Images live in `~/sdlemu/cpc/`, settings in `~/.config/sdlemu/settings.ini`; the
 inserted images are remembered across starts. `build/sdlcpc --help` lists the options.
 
-**Keyboard**: keys by position, a UK CPC keyboard on a PC keyboard. F1–F10
-are the CPC's f1–f0 keypad keys and F11 its `.`; keypad Enter is ENTER,
-Insert is COPY, Delete is CLR, Backspace is DEL, Alt is COPY.
+**Keyboard**: symbolic (US / Apple ISO layout), so typed punctuation and
+shifted symbols match the CPC's characters. F1–F10 are the CPC's f1–f0
+keypad keys and F11 its `.`; keypad Enter is ENTER, Insert is COPY, Delete
+is CLR, Backspace is DEL, Alt is COPY.
 
 **Joystick**: the numeric keypad (8 4 6 2 and the diagonals, 5 or 0 fire,
 `.` second fire). F12 makes the cursor keys the joystick as well, with Alt
